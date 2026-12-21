@@ -44,6 +44,9 @@ pub struct Config {
     pub auto_update: bool,
     /// ReplayGain: 0 off, 1 track, 2 album.
     pub replaygain: u8,
+    /// Windows: how the window is drawn. "gpu" = FemtoVG (OpenGL), anything else = Skia on
+    /// the CPU, which repaints only what changed. Read at start-up.
+    pub renderer: String,
 }
 
 impl Default for Config {
@@ -72,6 +75,7 @@ impl Default for Config {
             lang: String::new(),
             auto_update: true,
             replaygain: 0,
+            renderer: String::new(),
         }
     }
 }

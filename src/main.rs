@@ -2337,11 +2337,20 @@ fn main() -> Result<(), slint::PlatformError> {
     // menu bar icon's menu (also muda) would then stop receiving clicks.
     std::env::set_var("SLINT_NO_MUDA", "1");
     // Slint's default renderer (FemtoVG, on the GPU) repaints the whole window for every
-    // change. Skia on the CPU repaints only the changed area. Set SLINT_BACKEND to
-    // "winit-femtovg" to compare.
+    // change. Skia on the CPU repaints only the changed area, so it is the default; About →
+    // 繪圖方式 picks FemtoVG ("gpu"). A SLINT_BACKEND set from outside wins.
     #[cfg(windows)]
     if std::env::var_os("SLINT_BACKEND").map_or(true, |v| v.is_empty()) {
-        std::env::set_var("SLINT_BACKEND", "winit-skia-software");
+        let gpu = config::load().renderer == "gpu";
+        std::env::set_var("SLINT_BACKEND", if gpu { "winit-femtovg" } else { "winit-skia-software" });
+    }
+    // "--wait-pid <pid>": started by a restart; let the old copy exit first (it still holds
+    // the single-instance lock).
+    let mut wait_args = std::env::args().skip(1);
+    if wait_args.next().as_deref() == Some("--wait-pid") {
+        if let Some(pid) = wait_args.next().and_then(|p| p.parse::<u32>().ok()) {
+            single::wait_for_exit(pid);
+        }
     }
     // "--audio-selftest [device]": measure the audio output without the UI (CI, diagnostics)
     let mut raw = std::env::args().skip(1);
@@ -2349,7 +2358,10 @@ fn main() -> Result<(), slint::PlatformError> {
         std::process::exit(selftest::run(raw.next()));
     }
     // "--mini <files>" (double-clicked files) or files given directly: the mini player.
-    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|a| a.as_os_str() == "--wait-pid") {
+        args.drain(..args.len().min(2));
+    }
     let mini_mode = args.first().is_some_and(|a| a.as_os_str() == "--mini");
     let files: Vec<PathBuf> = args
         .into_iter()
@@ -2374,6 +2386,7 @@ fn main() -> Result<(), slint::PlatformError> {
     pw.global::<Lang>().set_en(i18n::english());
     ui.set_auto_update(cfg.auto_update);
     ui.set_is_windows(cfg!(windows));
+    ui.set_renderer_gpu(std::env::var("SLINT_BACKEND").is_ok_and(|b| b.contains("femtovg")));
     ui.set_replaygain_mode(cfg.replaygain as i32);
     let eq_store = eq::Store::load();
     let eq_edit = eq_store.current().clone();
@@ -2702,6 +2715,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 config::save(&a.cfg);
             });
         });
+        // About → 繪圖方式: saved, then the app restarts (the renderer is chosen at start-up)
+        ui.on_renderer_picked(|gpu| {
+            with_app(|a| {
+                a.cfg.renderer = if gpu { "gpu".into() } else { String::new() };
+                config::save(&a.cfg);
+            });
+            RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = slint::quit_event_loop();
+        });
         ui.on_check_update(|| {
             with_app(|a| a.check_update(true));
         });
@@ -2909,5 +2931,18 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Some(app) = APP.with(|a| a.borrow_mut().take()) {
         std::mem::forget(app);
     }
+    if RESTART.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe)
+                .arg("--wait-pid")
+                .arg(std::process::id().to_string())
+                // set by this copy at start-up; the new one reads the saved choice again
+                .env_remove("SLINT_BACKEND")
+                .spawn();
+        }
+    }
     Ok(())
 }
+
+/// Set by About → 繪圖方式: start a new copy once this one has shut down.
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -111,6 +111,10 @@ Section "$(SecMain)" SEC_MAIN
   !insertmacro CloseApp
   SetOutPath "$INSTDIR"
   File "${ROOT}\target\release\${EXENAME}"
+  ; C++ runtime (Skia needs the DLL one; Build-Release.bat copies it to vendor\crt)
+  File "${ROOT}\vendor\crt\msvcp140.dll"
+  File "${ROOT}\vendor\crt\vcruntime140.dll"
+  File "${ROOT}\vendor\crt\vcruntime140_1.dll"
   File "${ROOT}\LICENSE"
   File "${ROOT}\README.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -229,6 +233,9 @@ Section "un.$(SecMain)" UNSEC_MAIN
   RMDir "$SMPROGRAMS\${APPNAME}"
 
   Delete "$INSTDIR\${EXENAME}"
+  Delete "$INSTDIR\msvcp140.dll"
+  Delete "$INSTDIR\vcruntime140.dll"
+  Delete "$INSTDIR\vcruntime140_1.dll"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\ffmpeg.exe"

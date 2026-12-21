@@ -19,6 +19,8 @@ mod imp {
         fn SetEvent(event: Handle) -> i32;
         fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
         fn GetLastError() -> u32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn CloseHandle(handle: Handle) -> i32;
     }
     #[link(name = "user32")]
     extern "system" {
@@ -62,6 +64,18 @@ mod imp {
         }
     }
 
+    /// Waits (up to 10 s) for the process `pid` to end.
+    pub fn wait_for_exit(pid: u32) {
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        unsafe {
+            let p = OpenProcess(SYNCHRONIZE, 0, pid);
+            if !p.is_null() {
+                WaitForSingleObject(p, 10_000);
+                CloseHandle(p);
+            }
+        }
+    }
+
     impl Instance {
         /// True once each time another launch asked us to show the window.
         pub fn show_requested(&self) -> bool {
@@ -80,6 +94,7 @@ mod imp {
     pub fn acquire_named(_: &str, _: &str) -> Option<Instance> {
         Some(Instance)
     }
+    pub fn wait_for_exit(_: u32) {}
     impl Instance {
         pub fn show_requested(&self) -> bool {
             false
@@ -87,4 +102,4 @@ mod imp {
     }
 }
 
-pub use imp::{acquire, acquire_named, Instance};
+pub use imp::{acquire, acquire_named, wait_for_exit, Instance};

@@ -191,6 +191,9 @@ export component MainWindow inherits Window {
     in property <string> update-status;
     in property <bool> update-checking: false;
     callback check-update();
+    // Windows: true = drawn by FemtoVG on the GPU, false = Skia on the CPU
+    in property <bool> renderer-gpu: false;
+    callback renderer-picked(bool);
     callback open-url(string);
     public function refocus() { keys.focus(); }
     // bring row i into view (rows are 52 px high)
@@ -1659,7 +1662,7 @@ export component MainWindow inherits Window {
         TouchArea { clicked => { root.show-about = false; } }
         Rectangle {
             width: 440px;
-            height: 520px;
+            height: root.is-windows ? 560px : 520px;
             border-radius: 18px;
             background: Palette.surface;
             border-width: 1px;
@@ -1695,6 +1698,31 @@ export component MainWindow inherits Window {
                     }
                 }
                 AboutSlint { height: 150px; }
+                if root.is-windows: VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Text { text: Lang.en ? "Drawing" : "繪圖方式"; color: Palette.text; font-size: 12px; font-weight: 600; vertical-alignment: TextVerticalAlignment.center; }
+                        Pill {
+                            label: Lang.en ? "CPU (recommended)" : "CPU（建議）";
+                            primary: !root.renderer-gpu;
+                            clicked => { if (root.renderer-gpu) { root.renderer-picked(false); } }
+                        }
+                        Pill {
+                            label: "GPU";
+                            primary: root.renderer-gpu;
+                            clicked => { if (!root.renderer-gpu) { root.renderer-picked(true); } }
+                        }
+                    }
+                    Text {
+                        text: Lang.en ? "CPU repaints only what changed and leaves the graphics card alone. Switching restarts the app." : "CPU 只重畫有變動的地方，不佔用顯示卡。切換後程式會重新啟動。";
+                        color: Palette.muted;
+                        font-size: 10px;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                        wrap: TextWrap.word-wrap;
+                    }
+                }
                 Text {
                     text: root.update-status;
                     visible: root.update-status != "";
