@@ -32,6 +32,8 @@ tray-icon = "0.24"
 png = "0.17"
 
 [target.'cfg(windows)'.dependencies]
+# Skia draws on the CPU and repaints only what changed (see main.rs)
+slint = { version = "1.18", features = ["renderer-skia"] }
 wasapi = "=0.15.0"
 
 [build-dependencies]

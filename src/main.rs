@@ -2336,6 +2336,13 @@ fn main() -> Result<(), slint::PlatformError> {
     // ones would take over muda's single, process-wide menu event handler, and the tray /
     // menu bar icon's menu (also muda) would then stop receiving clicks.
     std::env::set_var("SLINT_NO_MUDA", "1");
+    // Slint's default renderer (FemtoVG, on the GPU) repaints the whole window for every
+    // change. Skia on the CPU repaints only the changed area. Set SLINT_BACKEND to
+    // "winit-femtovg" to compare.
+    #[cfg(windows)]
+    if std::env::var_os("SLINT_BACKEND").map_or(true, |v| v.is_empty()) {
+        std::env::set_var("SLINT_BACKEND", "winit-skia-software");
+    }
     // "--audio-selftest [device]": measure the audio output without the UI (CI, diagnostics)
     let mut raw = std::env::args().skip(1);
     if raw.next().as_deref() == Some("--audio-selftest") {

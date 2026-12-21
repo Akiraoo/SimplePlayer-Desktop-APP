@@ -68,6 +68,11 @@ export component Icon {
         viewbox-height: 24;
         commands: IconSet.fill(root.name);
         fill: root.color;
+        // Windows draws with Skia, which fills the exact shape. FemtoVG (macOS) grows it by
+        // about half a pixel on every side; this outline gives both the same look.
+        stroke: Platform.os == OperatingSystemType.windows ? root.color : transparent;
+        stroke-width: Platform.os == OperatingSystemType.windows ? 1.2px : 0px;
+        stroke-line-join: round;
     }
     if IconSet.stroke(root.name) != "": Path {
         width: root.size;
