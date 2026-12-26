@@ -6,9 +6,9 @@ import { ListView, AboutSlint } from "std-widgets.slint";
 import { Icon } from "icons.slint";
 import {
     Palette, LyricLine, Glyph, Pill, Toggle, Slider, SearchBox, Field, Art, PlayingMark, HeaderCell,
-    SectionLabel, WinButton, ResizeBorders, PlayButton, NowPanel, ScrollThumb, Lang } from "common.slint";
+    SectionLabel, WinButton, ResizeBorders, PlayButton, NowPanel, ScrollThumb, Lang, RepaintLayer } from "common.slint";
 
-export { Palette, LyricLine, Lang } from "common.slint";
+export { Palette, LyricLine, Lang, Repaint } from "common.slint";
 export { MiniWindow, MiniRow } from "mini.slint";
 
 export struct SourceItem {
@@ -216,6 +216,8 @@ export component MainWindow inherits Window {
     callback win-close();
     callback win-resize(int); // 0 N, 1 NE, 2 E, 3 SE, 4 S, 5 SW, 6 W, 7 NW
 
+
+    RepaintLayer {}
 
     VerticalLayout {
         /* ---------- title bar ---------- */
@@ -1815,6 +1817,8 @@ export component PlayerWindow inherits Window {
             return reject;
         }
     }
+
+    RepaintLayer {}
 
     VerticalLayout {
         // title bar

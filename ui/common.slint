@@ -51,6 +51,18 @@ export global Palette {
     out property <color> close-hover: #c42b1c;
 }
 
+// Windows can lose what a window shows (hidden in the tray, minimised, screen locked, remote
+// desktop) and then asks for it again, but Skia on the CPU only draws what changed, which is
+// nothing. main.rs (on_window_event) flips this switch at that moment: the invisible layer that
+// lies over each whole window changes, and so all of the window is drawn again.
+export global Repaint {
+    in-out property <bool> flip;
+}
+
+export component RepaintLayer inherits Rectangle {
+    background: Repaint.flip ? #00000000 : #ffffff00;
+}
+
 /* ---------------- building blocks ---------------- */
 
 export component Glyph inherits Rectangle {

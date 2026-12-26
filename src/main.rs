@@ -2298,13 +2298,15 @@ fn install_crash_log() {
 
 /// Files dropped on a window open in the mini player (a separate process, so the main
 /// player's queue and playback stay as they are).
-fn accept_drops(win: &slint::Window) {
+fn accept_drops<T>(ui: &T)
+where
+    T: ComponentHandle + 'static,
+    for<'a> Repaint<'a>: slint::Global<'a, T>,
+{
     use slint::winit_030::winit::event::WindowEvent;
-    use slint::winit_030::{EventResult, WinitWindowAccessor};
-    use std::cell::RefCell;
     use std::rc::Rc;
     let pending: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
-    win.on_winit_window_event(move |_, ev| {
+    on_window_event(ui, move |ev| {
         if let WindowEvent::DroppedFile(p) = ev {
             let first = pending.borrow().is_empty();
             pending.borrow_mut().push(p.clone());
@@ -2317,8 +2319,59 @@ fn accept_drops(win: &slint::Window) {
                 });
             }
         }
+    });
+}
+
+/// Calls `f` for each winit event of a window (a window has room for one such hook only), and
+/// draws the whole window again when Windows has lost its picture. Every window needs this.
+fn on_window_event<T>(
+    ui: &T,
+    mut f: impl FnMut(&slint::winit_030::winit::event::WindowEvent) + 'static,
+) where
+    T: ComponentHandle + 'static,
+    for<'a> Repaint<'a>: slint::Global<'a, T>,
+{
+    use slint::winit_030::winit::event::WindowEvent;
+    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |win, ev| {
+        if matches!(ev, WindowEvent::RedrawRequested) && picture_lost(win) {
+            if let Some(ui) = weak.upgrade() {
+                let repaint = ui.global::<Repaint>();
+                repaint.set_flip(!repaint.get_flip());
+            }
+        }
+        f(ev);
         EventResult::Propagate
     });
+}
+
+/// During a redraw: is it Windows that wants (part of) the window painted, because it no longer
+/// has what the window showed? That happens after hiding it in the tray, minimising, locking
+/// the screen, remote desktop, … Redraws that Slint asks for itself have no such area.
+///
+/// Slint 1.19 looks at the area by itself (slint-ui/slint#13568); 1.18 draws only what changed
+/// in the UI and leaves the rest of the window blank.
+fn picture_lost(win: &slint::Window) -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetUpdateRect(
+                hwnd: *mut std::ffi::c_void,
+                rect: *mut std::ffi::c_void,
+                erase: i32,
+            ) -> i32;
+        }
+        // winit passes the request on before it tells Windows that the area has been painted
+        window_hwnd(win)
+            .is_some_and(|hwnd| unsafe { GetUpdateRect(hwnd, std::ptr::null_mut(), 0) } != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = win;
+        false
+    }
 }
 
 fn open_in_mini(paths: &[PathBuf]) {
@@ -2850,8 +2903,8 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     ui.show()?;
-    accept_drops(ui.window());
-    accept_drops(pw.window());
+    accept_drops(&ui);
+    accept_drops(&pw);
 
     // Windows media controls need the native window handle, which exists once shown.
     // (macOS Now Playing doesn't use one.)

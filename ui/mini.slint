@@ -5,7 +5,7 @@ import { ListView } from "std-widgets.slint";
 import { Icon } from "icons.slint";
 import {
     Palette, Lang, LyricLine, Glyph, Slider, Art, PlayButton, WinButton, ResizeBorders, ScrollThumb,
-    PlayingMark } from "common.slint";
+    PlayingMark, RepaintLayer } from "common.slint";
 
 export struct MiniRow {
     title: string,
@@ -92,6 +92,8 @@ export component MiniWindow inherits Window {
             return reject;
         }
     }
+
+    RepaintLayer {}
 
     VerticalLayout {
         // title bar

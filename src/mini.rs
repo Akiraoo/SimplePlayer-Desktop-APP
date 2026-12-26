@@ -724,8 +724,7 @@ pub fn run(paths: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     // Files dropped on the mini player replace its list.
     {
         use slint::winit_030::winit::event::WindowEvent;
-        use slint::winit_030::{EventResult, WinitWindowAccessor};
-        ui.window().on_winit_window_event(|_, ev| {
+        crate::on_window_event(&ui, |ev| {
             if let WindowEvent::DroppedFile(p) = ev {
                 let p = p.clone();
                 with_mini(|m| {
@@ -733,7 +732,6 @@ pub fn run(paths: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
                     m.dropped_at = Some(Instant::now());
                 });
             }
-            EventResult::Propagate
         });
     }
 
