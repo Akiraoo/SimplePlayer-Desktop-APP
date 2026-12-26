@@ -18,6 +18,7 @@ mod selftest;
 mod server;
 mod session;
 mod single;
+mod spectrum;
 mod tray;
 mod update;
 #[cfg(windows)]
@@ -152,7 +153,53 @@ struct App {
     eq: eq::Store,
     eq_edit: eq::Preset,
     eq_model: Option<std::rc::Rc<VecModel<EqBandRow>>>,
+    /// The bars that move with the music, in the main window and the detached player.
+    show_bars: bool,
+    spectrum: spectrum::Spectrum,
+    bars: BarsView,
+    pw_bars: BarsView,
+    /// Runs only while the bars move and can be seen.
+    bars_timer: slint::Timer,
+    bars_at: Instant,
 }
+
+/// The bars of one window and the model that shows them.
+#[derive(Default)]
+struct BarsView {
+    bars: spectrum::Bars,
+    model: std::rc::Rc<VecModel<f32>>,
+}
+
+impl BarsView {
+    /// Moves the bars on, see [`spectrum::Bars::step`]; `count` = as many as fit in the
+    /// window. Returns (still moving, something to draw).
+    fn step(
+        &mut self,
+        spectrum: Option<&spectrum::Spectrum>,
+        count: i32,
+        dt: f32,
+    ) -> (bool, bool) {
+        let moving = self.bars.step(spectrum, count.max(0) as usize, dt);
+        let levels = &self.bars.levels;
+        if self.model.row_count() != levels.len() {
+            self.model.set_vec(levels.clone());
+            return (moving, true);
+        }
+        let mut changed = false;
+        for (i, &v) in levels.iter().enumerate() {
+            let shown = self.model.row_data(i).unwrap_or(-1.0);
+            // a quarter of a pixel can't be seen, but it would be drawn
+            if (v - shown).abs() > 0.01 || (v == 0.0 && shown != 0.0) {
+                self.model.set_row_data(i, v);
+                changed = true;
+            }
+        }
+        (moving, changed)
+    }
+}
+
+/// Time between two pictures of the bars.
+const BARS_FRAME: Duration = Duration::from_millis(33);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -299,6 +346,63 @@ impl App {
         copy!(get_progress, set_progress);
         copy!(get_position_text, set_position_text);
         copy!(get_duration_text, set_duration_text);
+    }
+
+    /* ---------- bars that move with the music ---------- */
+
+    /// Starts them when there is something to see. They stop by themselves (`draw_bars`), so
+    /// nothing is computed or drawn while paused, minimised or in the tray.
+    fn run_bars(&mut self) {
+        if self.bars_timer.running() || !self.bars_wanted() {
+            return;
+        }
+        let seen = self.ui().is_some_and(|ui| window_seen(ui.window()))
+            || (self.pw_shown && self.pw.upgrade().is_some_and(|pw| window_seen(pw.window())));
+        if seen {
+            self.player.tap().set_on(true);
+            self.bars_at = Instant::now();
+            self.bars_timer.start(slint::TimerMode::Repeated, BARS_FRAME, || {
+                with_app(|a| a.draw_bars());
+            });
+        }
+    }
+
+    fn bars_wanted(&self) -> bool {
+        self.show_bars && self.player.is_active() && !self.player.is_paused()
+    }
+
+    /// One picture: the bars of each window that can be seen follow the music, or fall when it
+    /// stops. The timer ends once there is nothing left to move.
+    fn draw_bars(&mut self) {
+        let dt = self.bars_at.elapsed().as_secs_f32().min(0.1);
+        self.bars_at = Instant::now();
+        let wanted = self.bars_wanted();
+        let heard = wanted
+            && self
+                .spectrum
+                .listen(self.player.tap(), self.player.out_rate(), player::clock_ns());
+        let spectrum = heard.then_some(&self.spectrum);
+        let (mut seen, mut moving) = (false, false);
+        if let Some(ui) = self.ui.upgrade().filter(|ui| window_seen(ui.window())) {
+            let (m, changed) = self.bars.step(spectrum, ui.get_bar_count(), dt);
+            if changed {
+                ui.set_bar_flip(!ui.get_bar_flip());
+            }
+            (seen, moving) = (true, m);
+        }
+        if self.pw_shown {
+            if let Some(pw) = self.pw.upgrade().filter(|pw| window_seen(pw.window())) {
+                let (m, changed) = self.pw_bars.step(spectrum, pw.get_bar_count(), dt);
+                if changed {
+                    pw.set_bar_flip(!pw.get_bar_flip());
+                }
+                (seen, moving) = (true, moving | m);
+            }
+        }
+        if !(wanted && seen) && !moving {
+            self.bars_timer.stop();
+            self.player.tap().set_on(false);
+        }
     }
 
     /* ---------- sources & list ---------- */
@@ -1664,6 +1768,7 @@ impl App {
             }
         }
         self.mirror_player(false);
+        self.run_bars();
         if self.preload_dirty && !self.switching && self.player.is_active() {
             self.send_preload();
         }
@@ -2173,6 +2278,13 @@ fn apply_accent(p: &Palette, hex: &str) {
     p.set_accent_text_light(text(on_light));
 }
 
+/// Is the window on the screen, i.e. neither in the tray nor minimised?
+fn window_seen(win: &slint::Window) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    win.with_winit_window(|w| w.is_visible() != Some(false) && w.is_minimized() != Some(true))
+        .unwrap_or(false)
+}
+
 /// Restores (if minimized) and activates a window.
 fn bring_to_front(win: &slint::Window) {
     use slint::winit_030::WinitWindowAccessor;
@@ -2438,6 +2550,12 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<Lang>().set_en(i18n::english());
     pw.global::<Lang>().set_en(i18n::english());
     ui.set_auto_update(cfg.auto_update);
+    // drawn by the CPU, only the bars' own small area is repainted for each picture
+    let cpu_draws = std::env::var("SLINT_BACKEND").is_ok_and(|b| b.contains("software"));
+    let show_bars = cfg.bars.unwrap_or(cpu_draws);
+    ui.set_bars_costly(!cpu_draws);
+    ui.set_show_bars(show_bars);
+    pw.set_show_bars(show_bars);
     ui.set_is_windows(cfg!(windows));
     ui.set_renderer_gpu(std::env::var("SLINT_BACKEND").is_ok_and(|b| b.contains("femtovg")));
     ui.set_replaygain_mode(cfg.replaygain as i32);
@@ -2510,6 +2628,12 @@ fn main() -> Result<(), slint::PlatformError> {
         eq: eq_store,
         eq_edit,
         eq_model: None,
+        show_bars,
+        spectrum: Default::default(),
+        bars: Default::default(),
+        pw_bars: Default::default(),
+        bars_timer: Default::default(),
+        bars_at: Instant::now(),
         player,
         discord,
         media: None,
@@ -2526,6 +2650,8 @@ fn main() -> Result<(), slint::PlatformError> {
     APP.with(|a| *a.borrow_mut() = Some(app));
 
     with_app(|app| {
+        ui.set_bar_levels(app.bars.model.clone().into());
+        pw.set_bar_levels(app.pw_bars.model.clone().into());
         if !app.cfg.last_view.is_empty() {
             app.pending_view = Some(app.cfg.last_view.clone());
         }
@@ -2761,6 +2887,17 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         ui.on_language_picked(|en| {
             with_app(|a| a.set_language(en));
+        });
+        let weak = pw.as_weak();
+        ui.on_show_bars_toggled(move |on| {
+            if let Some(pw) = weak.upgrade() {
+                pw.set_show_bars(on);
+            }
+            with_app(|a| {
+                a.show_bars = on;
+                a.cfg.bars = Some(on);
+                config::save(&a.cfg);
+            });
         });
         ui.on_auto_update_toggled(|on| {
             with_app(|a| {

@@ -107,6 +107,8 @@ struct Shared {
     eq_reset: AtomicBool,
     /// The equalizer is changing the samples (so not bit-perfect).
     eq_active: AtomicBool,
+    /// What the output plays, for the bars on screen.
+    tap: crate::spectrum::Tap,
     /// Diagnostics (`--audio-selftest`): output callbacks, the longest one, the longest wait
     /// between two, the frames asked for by the last one (ns since `clock_origin`).
     cb_count: AtomicU64,
@@ -117,7 +119,7 @@ struct Shared {
 }
 
 /// A fixed point in time for the callback timings (Instant can't live in an atomic).
-fn clock_ns() -> u64 {
+pub fn clock_ns() -> u64 {
     static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
 }
@@ -184,6 +186,7 @@ impl Player {
             eq: Mutex::new(crate::eq::Processor::default()),
             eq_reset: AtomicBool::new(false),
             eq_active: AtomicBool::new(false),
+            tap: Default::default(),
             cb_count: AtomicU64::new(0),
             cb_max_ns: AtomicU64::new(0),
             cb_gap_max_ns: AtomicU64::new(0),
@@ -263,6 +266,16 @@ impl Player {
         self.shared
             .volume
             .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// What the output plays right now, for a spectrum (off until switched on).
+    pub fn tap(&self) -> &crate::spectrum::Tap {
+        &self.shared.tap
+    }
+
+    /// Sample rate the output runs at.
+    pub fn out_rate(&self) -> u32 {
+        self.shared.out_rate.load(Ordering::Relaxed)
     }
 
     /// Current position in seconds.
@@ -951,6 +964,7 @@ fn fill_frames<T: Copy>(shared: &Shared, out: &mut [T], channels: usize, conv: i
         None => false,
     };
     shared.eq_active.store(eq_on, Ordering::Relaxed);
+    let mut tap = shared.tap.begin(clock_ns());
     // taken in pieces through a buffer on the stack: no lock, no allocation here
     let mut tmp = [0f32; 1024];
     let (mut got, mut pos) = (0usize, 0usize);
@@ -967,6 +981,9 @@ fn fill_frames<T: Copy>(shared: &Shared, out: &mut [T], channels: usize, conv: i
         }
         if empty {
             frame.iter_mut().for_each(|s| *s = silence);
+            if let Some(t) = tap.as_mut() {
+                t.push(0.0, 0.0);
+            }
             continue;
         }
         let (mut l, mut r) = (tmp[pos * 2], tmp[pos * 2 + 1]);
@@ -975,12 +992,17 @@ fn fill_frames<T: Copy>(shared: &Shared, out: &mut [T], channels: usize, conv: i
             if let Some(e) = eq.as_mut() {
                 (l, r) = e.frame(l, r);
             }
+        }
+        // before the volume: the bars show the music, however quiet it is set
+        if let Some(t) = tap.as_mut() {
+            t.push(l, r);
+        }
+        l *= vol;
+        r *= vol;
+        if eq_on {
             // a boost can go past full scale: clip here rather than wrap in the conversion
-            l = (l * vol).clamp(-1.0, 1.0);
-            r = (r * vol).clamp(-1.0, 1.0);
-        } else {
-            l *= vol;
-            r *= vol;
+            l = l.clamp(-1.0, 1.0);
+            r = r.clamp(-1.0, 1.0);
         }
         frames += 1;
         for (c, s) in frame.iter_mut().enumerate() {

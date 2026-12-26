@@ -509,6 +509,27 @@ export component PlayButton inherits Rectangle {
     }
 }
 
+// The spectrum of what is playing (律動條), right above a progress bar. main.rs computes as
+// many levels as `count` says (one bar every 8 px, whatever the width) and only while they can
+// be seen. At rest a row of dots stays.
+export component SpectrumBars inherits Rectangle {
+    in property <[float]> levels; // 0..1 each
+    out property <int> count: max(8, floor((self.width + 2px) / 8px));
+    // Switched along with the levels. The background stays invisible, but this way the row
+    // counts as one changed area instead of dozens, which is quicker to draw.
+    in property <bool> flip;
+    background: root.flip ? #00000000 : #ffffff00;
+    property <length> left: floor((self.width - (root.levels.length * 8px - 2px)) / 2px) * 1px;
+    for v[i] in root.levels: Rectangle {
+        x: root.left + i * 8px;
+        y: parent.height - self.height;
+        width: 6px;
+        height: max(2px, v * parent.height);
+        border-radius: 2px;
+        background: Palette.accent.with-alpha(0.35 + 0.5 * v);
+    }
+}
+
 // Cover, track info and synced lyrics. Used in the main window and the detached player.
 export component NowPanel inherits Rectangle {
     in property <image> cover-image;

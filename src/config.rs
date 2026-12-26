@@ -44,6 +44,9 @@ pub struct Config {
     pub auto_update: bool,
     /// ReplayGain: 0 off, 1 track, 2 album.
     pub replaygain: u8,
+    /// Bars above the progress bar that move with the music. None = not chosen: shown when the
+    /// CPU draws the window (then they cost little), hidden when the GPU does.
+    pub bars: Option<bool>,
     /// Windows: how the window is drawn. "gpu" = FemtoVG (OpenGL), anything else = Skia on
     /// the CPU, which repaints only what changed. Read at start-up.
     pub renderer: String,
@@ -75,6 +78,7 @@ impl Default for Config {
             lang: String::new(),
             auto_update: true,
             replaygain: 0,
+            bars: None,
             renderer: String::new(),
         }
     }
