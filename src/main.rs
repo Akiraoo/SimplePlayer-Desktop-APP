@@ -171,6 +171,10 @@ struct BarsView {
 }
 
 impl BarsView {
+    fn fits(&self, count: i32) -> bool {
+        self.model.row_count() == count.max(0) as usize
+    }
+
     /// Moves the bars on, see [`spectrum::Bars::step`]; `count` = as many as fit in the
     /// window. Returns (still moving, something to draw).
     fn step(
@@ -353,7 +357,7 @@ impl App {
     /// Starts them when there is something to see. They stop by themselves (`draw_bars`), so
     /// nothing is computed or drawn while paused, minimised or in the tray.
     fn run_bars(&mut self) {
-        if self.bars_timer.running() || !self.bars_wanted() {
+        if self.bars_timer.running() || !(self.bars_wanted() || self.bars_misfit()) {
             return;
         }
         let seen = self.ui().is_some_and(|ui| window_seen(ui.window()))
@@ -369,6 +373,18 @@ impl App {
 
     fn bars_wanted(&self) -> bool {
         self.show_bars && self.player.is_active() && !self.player.is_paused()
+    }
+
+    /// A window that can be seen has no row of bars yet (nothing has played), or one for
+    /// another width. One picture puts it right, also while nothing plays.
+    fn bars_misfit(&self) -> bool {
+        self.show_bars
+            && (self.ui().is_some_and(|ui| {
+                window_seen(ui.window()) && !self.bars.fits(ui.get_bar_count())
+            }) || (self.pw_shown
+                && self.pw.upgrade().is_some_and(|pw| {
+                    window_seen(pw.window()) && !self.pw_bars.fits(pw.get_bar_count())
+                })))
     }
 
     /// One picture: the bars of each window that can be seen follow the music, or fall when it
