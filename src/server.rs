@@ -210,15 +210,15 @@ pub fn cover_file(client: &Client, base: &str, id: &str) -> Option<PathBuf> {
         "s{:016x}",
         crate::library::hash(&format!("{base}|{id}"))
     ));
-    if let Some(f) = crate::library::cached_image(&stem) {
-        return Some(crate::cover::shrink_file(f));
+    if let Some(f) = crate::cover::cached(&stem) {
+        return Some(f);
     }
     let r = client.get(cover_url(base, id)).send().ok()?;
     if !r.status().is_success() {
         return None;
     }
     let bytes = r.bytes().ok()?;
-    crate::library::save_image(&stem, &bytes)
+    crate::cover::save(&stem, &bytes)
 }
 
 #[derive(Deserialize)]

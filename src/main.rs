@@ -3064,7 +3064,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // covers that an older version cached in full size
+    // covers that an older version cached: in full size, one per song
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(10));
         cover::tidy(&config::cache_dir().join("covers"), |old, new| {

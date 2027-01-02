@@ -96,7 +96,7 @@ sh tools/macos/bundle.sh target/release/SimplePlayer - dist
 * **Discord**：開關，以及選填的公開 https 網址（留空時使用伺服器設定的 `publicOrigin`）
 * **音訊輸出**：輸出裝置、WASAPI 獨佔、緩衝大小、音量平衡；「目前輸出」會顯示實際的輸出格式
 
-設定檔在 `%APPDATA%\SimplePlayer\config.json`，曲庫和封面快取在 `%LOCALAPPDATA%\SimplePlayer`。封面快取會裁切置中並縮到最大 1000×1000（JPEG）。
+設定檔在 `%APPDATA%\SimplePlayer\config.json`，曲庫和封面快取在 `%LOCALAPPDATA%\SimplePlayer`。封面快取會裁切置中並縮到最大 1000×1000（JPEG），相同的封面只存一份。
 
 ## License
 

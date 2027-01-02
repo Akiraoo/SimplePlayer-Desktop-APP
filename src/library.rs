@@ -271,57 +271,25 @@ pub fn local_cover(t: &Track) -> Option<PathBuf> {
     let stem = config::cache_dir()
         .join("covers")
         .join(format!("{:016x}", hash(&t.key)));
-    if let Some(f) = cached_image(&stem) {
-        return Some(cover::shrink_file(f));
+    if let Some(f) = cover::cached(&stem) {
+        return Some(f);
     }
     let tagged = Probe::open(path).ok()?.read().ok()?;
     let pic = tagged
         .primary_tag()
         .and_then(|t| t.pictures().first())
         .or_else(|| tagged.tags().iter().find_map(|t| t.pictures().first()))?;
-    save_image(&stem, pic.data())
-}
-
-const IMAGE_EXTS: [&str; 4] = ["png", "jpg", "webp", "gif"];
-
-/// Finds an already cached image `<stem>.<ext>`.
-pub fn cached_image(stem: &Path) -> Option<PathBuf> {
-    IMAGE_EXTS
-        .iter()
-        .map(|e| stem.with_extension(e))
-        .find(|f| f.is_file())
-}
-
-/// Detects the real image format from its first bytes.
-pub fn image_ext(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG") {
-        Some("png")
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        Some("jpg")
-    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("webp")
-    } else if bytes.starts_with(b"GIF8") {
-        Some("gif")
-    } else {
-        None
-    }
-}
-
-/// Saves image bytes with an extension that matches their format, so the
-/// UI image loader can decode it. Big covers are made smaller first.
-pub fn save_image(stem: &Path, bytes: &[u8]) -> Option<PathBuf> {
-    let small = cover::shrink(bytes);
-    let bytes = small.as_deref().unwrap_or(bytes);
-    let file = stem.with_extension(image_ext(bytes)?);
-    fs::create_dir_all(file.parent()?).ok()?;
-    fs::write(&file, bytes).ok()?;
-    Some(file)
+    cover::save(&stem, pic.data())
 }
 
 pub fn hash(s: &str) -> u64 {
+    hash_bytes(s.as_bytes())
+}
+
+pub fn hash_bytes(bytes: &[u8]) -> u64 {
     // FNV-1a: stable across runs, good enough for cache file names.
     let mut h: u64 = 0xcbf29ce484222325;
-    for b in s.as_bytes() {
+    for b in bytes {
         h ^= *b as u64;
         h = h.wrapping_mul(0x100000001b3);
     }
