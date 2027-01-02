@@ -11,7 +11,7 @@ use lofty::probe::Probe;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
-use crate::config;
+use crate::{config, cover};
 
 /// Symphonia reads most of these; the rest (Opus, APE, WavPack, DSD, WMA, Dolby, DTS…)
 /// play through FFmpeg when it is available.
@@ -272,7 +272,7 @@ pub fn local_cover(t: &Track) -> Option<PathBuf> {
         .join("covers")
         .join(format!("{:016x}", hash(&t.key)));
     if let Some(f) = cached_image(&stem) {
-        return Some(f);
+        return Some(cover::shrink_file(f));
     }
     let tagged = Probe::open(path).ok()?.read().ok()?;
     let pic = tagged
@@ -308,8 +308,10 @@ pub fn image_ext(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Saves image bytes with an extension that matches their format, so the
-/// UI image loader can decode it.
+/// UI image loader can decode it. Big covers are made smaller first.
 pub fn save_image(stem: &Path, bytes: &[u8]) -> Option<PathBuf> {
+    let small = cover::shrink(bytes);
+    let bytes = small.as_deref().unwrap_or(bytes);
     let file = stem.with_extension(image_ext(bytes)?);
     fs::create_dir_all(file.parent()?).ok()?;
     fs::write(&file, bytes).ok()?;

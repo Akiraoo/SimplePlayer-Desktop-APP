@@ -211,7 +211,7 @@ pub fn cover_file(client: &Client, base: &str, id: &str) -> Option<PathBuf> {
         crate::library::hash(&format!("{base}|{id}"))
     ));
     if let Some(f) = crate::library::cached_image(&stem) {
-        return Some(f);
+        return Some(crate::cover::shrink_file(f));
     }
     let r = client.get(cover_url(base, id)).send().ok()?;
     if !r.status().is_success() {

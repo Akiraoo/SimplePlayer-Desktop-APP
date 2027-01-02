@@ -82,6 +82,7 @@ export component MainWindow inherits Window {
     in property <string> now-album;
     in property <string> now-detail;
     in property <image> cover-image;
+    in property <image> cover-thumb; // the same, in the size of the dock
     in property <bool> has-cover: false;
     in property <bool> playing: false;
     in property <float> progress: 0;
@@ -647,7 +648,7 @@ export component MainWindow inherits Window {
                                 radius: 12px;
                                 opacity: root.switching ? 0 : 1;
                                 animate opacity { duration: 220ms; easing: ease-in-out; }
-                                source: root.cover-image;
+                                source: root.cover-thumb;
                                 has-image: root.has-cover;
                             }
                         }

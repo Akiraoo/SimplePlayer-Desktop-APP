@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::library::{self, Track};
 use crate::player::{self, Player, PlayerEvent};
-use crate::{config, ffdec, i18n, single, Lang, LyricLine, MiniRow, MiniWindow, Palette};
+use crate::{config, cover, ffdec, i18n, single, Lang, LyricLine, MiniRow, MiniWindow, Palette};
 
 /// Window and volume of the mini player (its own file, so it never overwrites the main
 /// player's config.json).
@@ -326,8 +326,10 @@ impl Mini {
             ui.invoke_scroll_to_row(self.pos as i32);
         }
         let (t, gen) = (t.clone(), self.load_gen);
+        let scale = self.ui().map_or(1.0, |ui| ui.window().scale_factor());
         std::thread::spawn(move || {
-            let cover = library::local_cover(&t);
+            let cover = library::local_cover(&t)
+                .and_then(|f| cover::load(&f, [(cover::MINI * scale).round() as u32]));
             let lyrics = library::local_lyrics(&t);
             post(move |m| {
                 if m.load_gen != gen {
@@ -345,11 +347,10 @@ impl Mini {
                 }
                 m.lyrics = lyrics;
                 if let Some(ui) = m.ui() {
-                    let img = cover.and_then(|f| slint::Image::load_from_path(&f).ok());
-                    ui.set_has_cover(img.is_some());
-                    if let Some(img) = img {
-                        ui.set_cover_image(img);
-                    }
+                    ui.set_has_cover(cover.is_some());
+                    ui.set_cover_image(
+                        cover.map(|[c]| slint::Image::from_rgba8(c)).unwrap_or_default(),
+                    );
                 }
             });
         });

@@ -3,6 +3,7 @@
 
 mod i18n;
 mod config;
+mod cover;
 mod discord;
 mod eq;
 mod eqpanel;
@@ -82,7 +83,7 @@ enum Plan {
 }
 
 enum Loaded {
-    Cover(Option<PathBuf>),
+    Cover(Option<PathBuf>, Option<[cover::Pixels; 2]>),
     Lyrics(Vec<(Option<f64>, String)>),
 }
 
@@ -137,6 +138,8 @@ struct App {
     queue_pos: usize,
     current: Option<Track>,
     cover_file: Option<PathBuf>,
+    /// The display scaling its copies on screen were made for.
+    cover_scale: f32,
     player: Player,
     discord: discord::Discord,
     media: Option<media::Media>,
@@ -200,6 +203,13 @@ impl BarsView {
         }
         (moving, changed)
     }
+}
+
+fn show_cover(ui: &MainWindow, pixels: Option<[cover::Pixels; 2]>) {
+    ui.set_has_cover(pixels.is_some());
+    let [art, thumb] = pixels.map(|p| p.map(slint::Image::from_rgba8)).unwrap_or_default();
+    ui.set_cover_image(art);
+    ui.set_cover_thumb(thumb);
 }
 
 /// Time between two pictures of the bars.
@@ -1226,6 +1236,7 @@ impl App {
             .as_ref()
             .map(|s| s.base.clone())
             .unwrap_or_default();
+        let sides = self.cover_sides();
         let started = Instant::now();
         std::thread::spawn(move || {
             // Cover and lyrics load in parallel; a slow server can delay playback by 5 s at most.
@@ -1240,7 +1251,8 @@ impl App {
                             .as_deref()
                             .and_then(|id| server::cover_file(&client, &base, id)),
                     };
-                    let _ = tx.send(Loaded::Cover(file));
+                    let pixels = file.as_deref().and_then(|f| cover::load(f, sides));
+                    let _ = tx.send(Loaded::Cover(file, pixels));
                 });
             }
             {
@@ -1262,7 +1274,7 @@ impl App {
             while cover.is_none() || lyrics.is_none() {
                 let left = deadline.saturating_duration_since(Instant::now());
                 match rx.recv_timeout(left) {
-                    Ok(Loaded::Cover(f)) => cover = Some(f),
+                    Ok(Loaded::Cover(f, p)) => cover = Some((f, p)),
                     Ok(Loaded::Lyrics(l)) => lyrics = Some(l),
                     Err(_) => break,
                 }
@@ -1272,9 +1284,39 @@ impl App {
             if started.elapsed() < min {
                 std::thread::sleep(min - started.elapsed());
             }
-            let cover = cover.flatten();
+            let (cover, pixels) = cover.unwrap_or_default();
             let lyrics = lyrics.unwrap_or_default();
-            post(move |app| app.finish_switch(gen, t, cover, lyrics, open_audio));
+            post(move |app| app.finish_switch(gen, t, (cover, pixels), lyrics, open_audio));
+        });
+    }
+
+    /// Sizes of the covers on screen in pixels, for the display the window is on now.
+    fn cover_sides(&mut self) -> [u32; 2] {
+        self.cover_scale = self.scale();
+        [cover::ART, cover::THUMB].map(|side| (side * self.cover_scale).round() as u32)
+    }
+
+    fn scale(&self) -> f32 {
+        let main = self.ui().map_or(1.0, |ui| ui.window().scale_factor());
+        let player = self.pw.upgrade().filter(|_| self.pw_shown);
+        player.map_or(main, |pw| main.max(pw.window().scale_factor()))
+    }
+
+    /// Makes the covers anew when a window moved to a display with another scaling.
+    fn refit_cover(&mut self) {
+        if self.switching || self.scale() == self.cover_scale {
+            return;
+        }
+        let (sides, gen) = (self.cover_sides(), self.load_gen);
+        let Some(file) = self.cover_file.clone() else { return };
+        std::thread::spawn(move || {
+            let Some(pixels) = cover::load(&file, sides) else { return };
+            post(move |app| {
+                if let Some(ui) = app.ui().filter(|_| app.load_gen == gen) {
+                    show_cover(&ui, Some(pixels));
+                    app.mirror_player(true);
+                }
+            });
         });
     }
 
@@ -1282,7 +1324,7 @@ impl App {
         &mut self,
         gen: u64,
         t: Track,
-        cover: Option<PathBuf>,
+        (cover, pixels): (Option<PathBuf>, Option<[cover::Pixels; 2]>),
         lyrics: Vec<(Option<f64>, String)>,
         open_audio: bool,
     ) {
@@ -1312,13 +1354,7 @@ impl App {
                 )
                 .into(),
             );
-            let img = cover
-                .as_ref()
-                .and_then(|f| slint::Image::load_from_path(f).ok());
-            ui.set_has_cover(img.is_some());
-            if let Some(img) = img {
-                ui.set_cover_image(img);
-            }
+            show_cover(&ui, pixels);
             ui.set_duration_text(
                 if t.duration_ms > 0 {
                     fmt_time(t.duration_ms as f64 / 1000.0)
@@ -1784,6 +1820,7 @@ impl App {
             }
         }
         self.mirror_player(false);
+        self.refit_cover();
         self.run_bars();
         if self.preload_dirty && !self.switching && self.player.is_active() {
             self.send_preload();
@@ -2641,6 +2678,7 @@ fn main() -> Result<(), slint::PlatformError> {
         queue_pos: 0,
         current: None,
         cover_file: None,
+        cover_scale: 1.0,
         eq: eq_store,
         eq_edit,
         eq_model: None,
@@ -3025,6 +3063,18 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+
+    // covers that an older version cached in full size
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(10));
+        cover::tidy(&config::cache_dir().join("covers"), |old, new| {
+            post(move |app| {
+                if app.cover_file.as_ref() == Some(&old) {
+                    app.cover_file = Some(new);
+                }
+            });
+        });
+    });
 
     /* ---------- timers ---------- */
     let tick = slint::Timer::default();
